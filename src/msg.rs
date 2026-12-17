@@ -1,0 +1,51 @@
+#[derive(Clone, Debug)]
+#[allow(dead_code)]
+pub enum Msg {
+    // main window
+    NewNote(&'static str),
+    Open(String),
+    Context(String),
+    Tab(&'static str),
+    ColorFilter(i64),
+    Search,
+    MainMenu,
+    SyncNow,
+    StatusClick,
+    // sticky windows
+    StickyClose(String),
+    StickyMenu(String),
+    StickyColorMenu(String),
+    StickyPin(String),
+    StickyTitle(String),
+    StickyText(String),
+    ListToggle(String, usize),
+    ListEdit(String, usize),
+    ListDelete(String, usize),
+    ListAdd(String),
+    // note actions
+    SetColor(String, i64),
+    SetState(String, &'static str),
+    ToggleKind(String),
+    DeleteForever(String),
+    EmptyTrash,
+    // account
+    Login,
+    LoginGoogle,
+    LoginPaste,
+    LoginEmail,
+    LoginDone(Result<String, String>),
+    Logout,
+    SyncDone(Result<String, String>),
+    Ipc(String),
+    // misc
+    Sort(&'static str),
+    DefaultColor(i64),
+    AutoSync(u32),
+    ShowLog,
+    Autostart,
+    About,
+    ShowMain,
+    MainClosed,
+    Tick,
+    Quit,
+}
