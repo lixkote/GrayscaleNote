@@ -1,4 +1,6 @@
-# GrayscaleNote
+<p align="left">
+    <img alt="GrayscaleNote" src="https://raw.githubusercontent.com/lixkote/GrayscaleNote/refs/heads/main/banner.png">
+</p>
 
 Lightweight desktop notes for **Windows 7 / 8.1 / 10 / 11** and **Linux**, synced with the
 **ColorNote** cloud (the same Google account you use in ColorNote on your phone), with
