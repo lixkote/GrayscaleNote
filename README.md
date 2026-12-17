@@ -2,8 +2,8 @@
     <img alt="GrayscaleNote" src="https://raw.githubusercontent.com/lixkote/GrayscaleNote/refs/heads/main/banner.png">
 </p>
 
-Lightweight desktop notes for **Windows 7 / 8.1 / 10 / 11** and **Linux**, synced with the
-**ColorNote** cloud (the same Google account you use in ColorNote on your phone), with
+Lightweight desktop note taking app for **Windows 7 / 8.1 / 10 / 11** and **Linux**, synced with the
+**ColorNote** cloud (the same Google account you use in ColorNote on your android), with
 **floating sticky-note windows**.
 
 Written in Rust + FLTK: one small native executable, no embedded cef engine turd like el*ctron
