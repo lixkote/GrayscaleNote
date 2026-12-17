@@ -27,7 +27,7 @@ impl MainWin {
     pub fn new(s: app::Sender<Msg>, geom: Option<(i32, i32, i32, i32)>) -> MainWin {
         let (x, y, w, h) = geom.unwrap_or((120, 80, 380, 620));
         let mut win = Window::new(x, y, w.max(300), h.max(360), "GrayscaleNote");
-        win.set_color(c(theme::BG));
+        win.set_color(c(theme::bg()));
         win.set_xclass("grayscalenote");
         if let Some(ic) = theme::app_icon() {
             win.set_icon(Some(ic));
@@ -42,14 +42,14 @@ impl MainWin {
         bar.set_pad(0);
         bar.set_margin(0);
         bar.set_frame(FrameType::FlatBox);
-        bar.set_color(c(theme::BAR));
+        bar.set_color(c(theme::bar()));
         let mut title = Frame::default().with_label("  GrayscaleNote");
-        title.set_label_color(c(theme::BAR_FG));
+        title.set_label_color(c(theme::bar_title()));
         title.set_label_font(theme::FONT_B);
         title.set_label_size(16);
         title.set_align(Align::Left | Align::Inside);
-        let fg = c(theme::BAR_FG);
-        let bg = c(theme::BAR);
+        let fg = c(theme::bar_fg());
+        let bg = c(theme::bar());
         let b1 = icon_button(42, 44, Icon::Plus, fg, bg, "New note (Ctrl+N)", s.clone(), Msg::NewNote("text"));
         let b2 = icon_button(42, 44, Icon::Checklist, fg, bg, "New checklist (Ctrl+L)", s.clone(), Msg::NewNote("list"));
         let b3 = icon_button(42, 44, Icon::Sync, fg, bg, "Sync with ColorNote (F5)", s.clone(), Msg::SyncNow);
@@ -64,10 +64,10 @@ impl MainWin {
         let mut tabrow = group::Flex::default().row();
         tabrow.set_pad(0);
         tabrow.set_frame(FrameType::FlatBox);
-        tabrow.set_color(c(0xffffff));
+        tabrow.set_color(c(theme::panel()));
         let mut tabs = Vec::new();
         for (key, label) in [("normal", "Notes"), ("archived", "Archive"), ("recyclebin", "Trash")] {
-            let mut b = text_button(label, c(theme::MUTED), c(0xffffff), false);
+            let mut b = text_button(label, c(theme::muted()), c(theme::panel()), false);
             b.emit(s.clone(), Msg::Tab(key));
             tabs.push((b, key, label));
         }
@@ -79,18 +79,18 @@ impl MainWin {
         srow.set_pad(0);
         srow.set_margins(8, 2, 8, 2);
         srow.set_frame(FrameType::FlatBox);
-        srow.set_color(c(0xffffff));
+        srow.set_color(c(theme::panel()));
         let mut ico = Frame::default();
         ico.set_frame(FrameType::FlatBox);
-        ico.set_color(c(0xefefef));
-        ico.draw(|f| theme::draw_icon(Icon::Search, f.x() + 2, f.y(), f.w(), f.h(), c(0x8a8a8a), false));
+        ico.set_color(c(theme::field()));
+        ico.draw(|f| theme::draw_icon(Icon::Search, f.x() + 2, f.y(), f.w(), f.h(), c(theme::muted()), false));
         srow.fixed(&ico, 28);
         let mut search = Input::default();
-        flat_input(&mut search, c(0xefefef), c(theme::TEXT), 14);
+        flat_input(&mut search, c(theme::field()), c(theme::text()), 14);
         search.draw(|i| {
             if i.value().is_empty() && !i.has_focus() {
                 draw::set_font(theme::FONT, 13);
-                draw::set_draw_color(c(0x9a9a9a));
+                draw::set_draw_color(c(theme::muted()));
                 draw::draw_text2("Search notes…", i.x() + 4, i.y(), i.w(), i.h(), Align::Left);
             }
         });
@@ -105,7 +105,7 @@ impl MainWin {
         crow.set_pad(2);
         crow.set_margin(6);
         crow.set_frame(FrameType::FlatBox);
-        crow.set_color(c(0xffffff));
+        crow.set_color(c(theme::panel()));
         let color_filter = Rc::new(Cell::new(0i64));
         let mut dots = Vec::new();
         for i in 0..=9i64 {
@@ -120,17 +120,17 @@ impl MainWin {
                     // "all": tiny 3x3 palette
                     let q = sz / 2;
                     for (k, col) in [1i64, 3, 4, 5].iter().enumerate() {
-                        draw::set_draw_color(theme::note_accent(*col));
+                        draw::set_draw_color(theme::swatch(*col));
                         draw::draw_pie(x + (k as i32 % 2) * q, y + (k as i32 / 2) * q, q, q, 0.0, 360.0);
                     }
                 } else {
-                    draw::set_draw_color(theme::note_bg(i));
+                    draw::set_draw_color(theme::swatch(i));
                     draw::draw_pie(x, y, sz, sz, 0.0, 360.0);
-                    draw::set_draw_color(theme::shade(theme::note_bg(i), 0.75));
+                    draw::set_draw_color(theme::shade(theme::swatch(i), 0.75));
                     draw::draw_arc(x, y, sz, sz, 0.0, 360.0);
                 }
                 if cf.get() == i {
-                    draw::set_draw_color(c(0x222222));
+                    draw::set_draw_color(c(theme::text()));
                     draw::set_line_style(draw::LineStyle::Solid, 2);
                     draw::draw_arc(x - 3, y - 3, sz + 6, sz + 6, 0.0, 360.0);
                     draw::set_line_style(draw::LineStyle::Solid, 0);
@@ -151,22 +151,22 @@ impl MainWin {
 
         let mut sep = Frame::default();
         sep.set_frame(FrameType::FlatBox);
-        sep.set_color(c(theme::LINE));
+        sep.set_color(c(theme::line()));
         col.fixed(&sep, 1);
 
         // ---- list
         let mut scroll = group::Scroll::default();
         scroll.set_type(group::ScrollType::Vertical);
         scroll.set_frame(FrameType::FlatBox);
-        scroll.set_color(c(theme::BG));
+        scroll.set_color(c(theme::bg()));
         scroll.set_scrollbar_size(10);
         let mut sb = scroll.scrollbar();
         sb.set_frame(FrameType::FlatBox);
-        sb.set_color(c(theme::BG));
+        sb.set_color(c(theme::bg()));
         sb.set_slider_frame(FrameType::FlatBox);
-        sb.set_selection_color(c(0xbbbbbb));
+        sb.set_selection_color(c(theme::line()));
         let mut pack = group::Pack::default();
-        pack.set_spacing(1);
+        pack.set_spacing(3);
         pack.end();
         scroll.end();
         {
@@ -180,9 +180,9 @@ impl MainWin {
         let s_status = s.clone();
         let mut status = Frame::default();
         status.set_frame(FrameType::FlatBox);
-        status.set_color(c(0xe6e6e6));
+        status.set_color(c(theme::status()));
         status.set_label_size(12);
-        status.set_label_color(c(0x555555));
+        status.set_label_color(c(theme::muted()));
         status.set_align(Align::Left | Align::Inside);
         status.handle(move |_, ev| {
             if ev == Event::Push {
@@ -249,7 +249,7 @@ impl MainWin {
             let txt = if n > 0 { format!("{} {}", label, n) } else { label.to_string() };
             b.set_label(&txt);
             let on = *key == self.tab;
-            b.set_label_color(if on { c(theme::TEXT) } else { c(0x999999) });
+            b.set_label_color(if on { c(theme::accent()) } else { c(theme::muted()) });
             b.set_label_font(if on { theme::FONT_B } else { theme::FONT });
             b.redraw();
         }
@@ -261,7 +261,7 @@ impl MainWin {
         let mut notes: Vec<&Note> = store
             .notes
             .values()
-            .filter(|n| n.state == self.tab)
+            .filter(|n| n.state == self.tab && (n.kind == "text" || n.kind == "list"))
             .filter(|n| cf == 0 || n.color == cf)
             .filter(|n| q.is_empty() || n.title.to_lowercase().contains(&q) || (n.locked == "none" && n.content.to_lowercase().contains(&q)))
             .collect();
@@ -273,7 +273,7 @@ impl MainWin {
         }
         let counts: Vec<(&str, usize)> = ["normal", "archived", "recyclebin"]
             .iter()
-            .map(|k| (*k, store.notes.values().filter(|n| n.state == *k).count()))
+            .map(|k| (*k, store.notes.values().filter(|n| n.state == *k && (n.kind == "text" || n.kind == "list")).count()))
             .collect();
         self.update_tabs(&counts);
 
@@ -290,7 +290,7 @@ impl MainWin {
                 _ => "Nothing found.",
             };
             f.set_label(msg);
-            f.set_label_color(c(0x999999));
+            f.set_label_color(c(theme::muted()));
             f.set_label_size(13);
         }
         for n in notes {
@@ -329,7 +329,7 @@ impl MainWin {
         f.draw(move |f| {
             let bg = if h2.get() { theme::shade(theme::note_bg(color), 0.94) } else { theme::note_bg(color) };
             draw::draw_rect_fill(f.x(), f.y(), f.w(), f.h(), bg);
-            draw::draw_rect_fill(f.x(), f.y(), 5, f.h(), theme::note_accent(color));
+            draw::draw_rect_fill(f.x(), f.y(), 6, f.h(), theme::note_accent(color));
             let fg = theme::note_fg(color);
             let muted = theme::note_muted(color);
             draw::set_font(theme::FONT, 11);
@@ -344,7 +344,7 @@ impl MainWin {
                 draw::draw_arc(f.x() + f.w() - (if pinned { 30 } else { 18 }), f.y() + 32, 7, 7, 0.0, 360.0);
             }
             draw::push_clip(f.x() + 14, f.y(), f.w() - dw - 30, f.h());
-            draw::set_font(theme::FONT_B, 14);
+            draw::set_font(theme::FONT, 15);
             draw::set_draw_color(fg);
             draw::draw_text2(&title, f.x() + 14, f.y() + 6, 2000, 20, Align::Left);
             draw::pop_clip();
@@ -393,8 +393,9 @@ impl MainWin {
 }
 
 pub fn style_menu(m: &mut menu::MenuButton) {
-    m.set_color(c(0xffffff));
-    m.set_selection_color(c(0x3a3a3a));
+    m.set_color(c(theme::menu_bg()));
+    m.set_selection_color(c(theme::menu_sel()));
+    m.set_text_color(c(theme::text()));
     m.set_text_font(theme::FONT);
     m.set_text_size(14);
     m.set_frame(FrameType::FlatBox);

@@ -1,7 +1,7 @@
 //! Unofficial client for the ColorNote cloud sync protocol.
 //!
-//! Reverse-engineered from the ColorNote 4.5.8 Android app:
-//!  * JSON-RPC over HTTPS: `POST {server}/api/v1/jsonrpc/{method}`, body = params object,
+//! Reverse-engineered from the ColorNote Android app (4.5.8, updated for 4.9.3):
+//!  * JSON-RPC over HTTPS: `POST {server}/api/v2/jsonrpc/{method}`, body = params object,
 //!    reply = `{"id":..,"result":..}` or `{"id":..,"error":{code,message,data}}`
 //!  * after login every call carries `X-COLORNOTE-DEVICE-ID` and `X-COLORNOTE-TOKEN-V1`
 //!  * note title/content are encrypted with the account "nek" key
@@ -20,7 +20,8 @@ pub const SERVERS: [&str; 2] = [
     "https://api-dot-colornote-server.appspot.com",
     "https://api.colornote.com",
 ];
-const RPC_PATH: &str = "/api/v1/jsonrpc/";
+// ColorNote 4.9.x talks to the v2 endpoint (numeric state/type/space fields)
+const RPC_PATH: &str = "/api/v2/jsonrpc/";
 
 // Google OAuth client of the ColorNote app (installed-app flow, custom scheme redirect)
 pub const GOOGLE_CLIENT_ID: &str = "908669027715.apps.googleusercontent.com";
@@ -30,8 +31,8 @@ pub const GOOGLE_REDIRECT: &str = "com.googleusercontent.apps.908669027715:/sync
 const GOOGLE_AUTH_URL: &str = "https://accounts.google.com/o/oauth2/auth";
 const GOOGLE_TOKEN_URL: &str = "https://accounts.google.com/o/oauth2/token";
 
-pub const CN_VERSION: &str = "4.5.8-15800";
-pub const USER_AGENT: &str = "ColorNote/4.5.8-15800 ColorNoteFlavor/googleplayProduction \
+pub const CN_VERSION: &str = "4.9.3-2104930";
+pub const USER_AGENT: &str = "ColorNote/4.9.3-2104930 ColorNoteFlavor/googleplayProductionApi21 \
 ColorNoteBuildType/release Android-api/34 Android/14 Brand/GrayscaleNote Model/PC Manufacturer/lixkote";
 
 #[derive(Debug)]
@@ -355,7 +356,7 @@ impl Client {
                 "account_id": account_id,
                 "device": Client::device(&acct),
                 "session_id": session,
-                "properties": {"firstcheckout": acct.revision == 0, "sync_motive": motive},
+                "properties": {"firstcheckout": acct.revision == 0, "sync_motive": motive, "p": false, "vs": true, "lt": "no_token"},
                 "client_id": acct.client_id,
                 "repository_built": acct.repository_built,
                 "checkout": acct.revision,
@@ -475,8 +476,46 @@ pub fn default_reminder() -> Value {
            "option": 0, "repeat": 0, "duration": 0, "repeat_end": ZERO_TIME})
 }
 
+// ColorNote 4.9 wire values (NoteMinor): state/space/type/locked are integers.
+//   state: 0 normal, 16 recycle bin, 32 deleted, 256 hidden; space 16 = archived
+//   type: 0 text, 16 checklist, 256 "pref" (app settings note, never shown)
+fn state_to_wire(state: &str, space: i64) -> (i64, i64) {
+    match state {
+        "archived" => (0, 16),
+        "recyclebin" => (16, if space == 16 { 0 } else { space }),
+        "deleted" => (32, 0),
+        "hidden" => (256, space),
+        _ => (0, if space == 16 { 0 } else { space }),
+    }
+}
+
+fn state_from_wire(state: i64, space: i64) -> &'static str {
+    match state {
+        16 => "recyclebin",
+        32 => "deleted",
+        256 => "hidden",
+        _ if space == 16 => "archived",
+        _ => "normal",
+    }
+}
+
+fn int_or(v: &Value, map: &[(&str, i64)], default: i64) -> i64 {
+    if let Some(i) = v.as_i64() {
+        return i;
+    }
+    if let Some(s) = v.as_str() {
+        for (k, i) in map {
+            if *k == s {
+                return *i;
+            }
+        }
+    }
+    default
+}
+
 pub fn note_to_packet(n: &Note, nek: &Nek) -> Value {
-    let (title, content) = if n.locked != "none" && n.raw_title.is_some() {
+    let locked = n.locked != "none";
+    let (title, content) = if locked && n.raw_title.is_some() {
         (n.raw_title.clone().unwrap(), n.raw_content.clone().unwrap_or(Value::Null))
     } else {
         (encrypt(nek, &n.title), encrypt(nek, &n.content))
@@ -485,11 +524,18 @@ pub fn note_to_packet(n: &Note, nek: &Nek) -> Value {
         Some(r) if r.is_object() => r.clone(),
         _ => default_reminder(),
     };
+    let (state, space) = state_to_wire(&n.state, n.space);
+    let ntype = match n.kind.as_str() {
+        "list" => 16,
+        "text" => 0,
+        _ => n.raw_type,
+    };
     json!({
         "uuid": n.uuid,
         "revision": n.revision,
-        "state": n.state,
-        "type": if n.kind == "list" { "list" } else { "text" },
+        "space": space,
+        "state": state,
+        "type": ntype,
         "flags": n.flags,
         "folder": n.folder,
         "importance": n.importance,
@@ -497,21 +543,37 @@ pub fn note_to_packet(n: &Note, nek: &Nek) -> Value {
         "created": ms_to_cn(n.created),
         "modified_minor": ms_to_cn(if n.modified_minor > 0 { n.modified_minor } else { n.modified }),
         "version": n.version,
+        "ext": n.ext,
         "reminder": reminder,
         "title": title,
         "content": content,
-        "locked": n.locked,
+        "locked": if locked { n.locked.parse::<i64>().unwrap_or(1) } else { 0 },
         "modified": ms_to_cn(n.modified),
     })
 }
 
 pub fn packet_to_note(p: &Value, nek: &Nek) -> R<Note> {
-    let locked = p["locked"].as_str().unwrap_or("none").to_string();
+    let locked_i = int_or(&p["locked"], &[("none", 0)], 0);
+    let locked = if locked_i == 0 { "none".to_string() } else { locked_i.to_string() };
+    let space = p["space"].as_i64().unwrap_or(0);
+    let state = if let Some(s) = p["state"].as_str() {
+        s.to_string() // legacy string form
+    } else {
+        state_from_wire(p["state"].as_i64().unwrap_or(0), space).to_string()
+    };
+    let raw_type = int_or(&p["type"], &[("text", 0), ("list", 16), ("pref", 256), ("none", -1)], 0);
+    let kind = match raw_type {
+        16 => "list",
+        0 => "text",
+        _ => "other",
+    };
     let mut n = Note {
         uuid: p["uuid"].as_str().unwrap_or("").to_string(),
         revision: p["revision"].as_i64().unwrap_or(0),
-        state: p["state"].as_str().unwrap_or("normal").to_string(),
-        kind: if p["type"].as_str() == Some("list") { "list".into() } else { "text".into() },
+        state,
+        space,
+        kind: kind.into(),
+        raw_type,
         flags: p["flags"].as_i64().unwrap_or(0),
         folder: p["folder"].as_i64().unwrap_or(0),
         importance: p["importance"].as_i64().unwrap_or(0),
@@ -522,6 +584,7 @@ pub fn packet_to_note(p: &Value, nek: &Nek) -> R<Note> {
         created: cn_to_ms(p["created"].as_str().unwrap_or("")),
         modified_minor: cn_to_ms(p["modified_minor"].as_str().unwrap_or("")),
         version: p["version"].as_i64().unwrap_or(1),
+        ext: p["ext"].as_str().unwrap_or("").to_string(),
         reminder: if p["reminder"].is_object() { Some(p["reminder"].clone()) } else { None },
         ..Default::default()
     };

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds GrayscaleNote for Linux and (with --install) installs it for the current user.
 # Needs: rust/cargo, cmake, a C++ compiler and the X11/pango dev packages:
-#   Arch/CachyOS: sudo pacman -S --needed cmake gcc libx11 libxext libxft libxinerama libxcursor libxrender libxfixes pango glu mesa
+#   Arch/CachyOS: sudo pacman -S --needed cmake gcc dbus libx11 libxext libxft libxinerama libxcursor libxrender libxfixes pango glu mesa
 #   Debian/Ubuntu: sudo apt install cmake g++ libx11-dev libxext-dev libxft-dev libxinerama-dev libxcursor-dev libxrender-dev libxfixes-dev libpango1.0-dev libgl1-mesa-dev libglu1-mesa-dev
 set -e
 cd "$(dirname "$0")"

@@ -1,63 +1,117 @@
-//! Flat look: ColorNote palette, fonts and small vector icons drawn with FLTK primitives
-//! (no icon fonts / emoji, so it renders the same on Windows 7 and Linux).
+//! Flat look: ColorNote light/dark palettes, fonts, Material Symbols icons.
 
 use fltk::{draw, enums::*};
 
-/// ColorNote palette index 1..9: (name, background, accent)
-pub const COLORS: [(&str, u32, u32); 9] = [
-    ("Red", 0xffa0a0, 0xf32837),
-    ("Orange", 0xffb060, 0xffa200),
-    ("Yellow", 0xf8f880, 0xe8d000),
-    ("Green", 0xbbffbb, 0x2eb135),
-    ("Blue", 0x84a5ff, 0x0070cf),
-    ("Purple", 0xce82e8, 0xbc34ba),
-    ("Black", 0x333333, 0x000000),
-    ("Gray", 0xcccccc, 0x888888),
-    ("White", 0xf8f8f8, 0xb0b0b0),
-];
+// ---------------------------------------------------------------- palettes
+// Values taken from ColorNote 4.9.3's own theme tables (sm.nb.b = light, sm.nb.a = dark),
+// indexed by the ColorNote color id 1..9.
+const NAMES: [&str; 9] = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Black", "Gray", "White"];
+/// light: list row / note body
+const L_BODY: [u32; 9] = [0xffe7e9, 0xffebd7, 0xfff8bb, 0xe6f8db, 0xe8e8ff, 0xf0e0ff, 0xcccccc, 0xeeeeee, 0xffffff];
+/// light: color strip at the left of list rows
+const L_STRIP: [u32; 9] = [0xe54345, 0xffa200, 0xf3d449, 0x6fc230, 0x0070cf, 0x7b35bd, 0x000000, 0x888888, 0xe8e8e8];
+/// light: note window header
+const L_HEAD: [u32; 9] = [0xf67580, 0xffa854, 0xf5da66, 0x96d468, 0x84a5ff, 0xb487de, 0x333333, 0xcccccc, 0xf0f0f0];
+/// dark: note window header
+const D_HEAD: [u32; 9] = [0x661e1f, 0x944304, 0x807800, 0x006600, 0x113366, 0x4e0978, 0x282828, 0x777777, 0xd0d0d0];
+/// dark: strip color = ARGB drawn over black
+const D_STRIP_ARGB: [u32; 9] = [0xb0f32837, 0xbbffa200, 0xb0ffd400, 0xb02eb135, 0xb00070cf, 0xb0bc34ba, 0xbb333333, 0xbb777777, 0xbbcccccc];
 
-pub const BG: u32 = 0xf2f2f2;
-pub const BAR: u32 = 0x2b2b2b;
-pub const BAR_FG: u32 = 0xffffff;
-pub const TEXT: u32 = 0x202020;
-pub const MUTED: u32 = 0x777777;
-pub const LINE: u32 = 0xdddddd;
+static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+pub fn set_dark(on: bool) {
+    DARK.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn is_dark() -> bool {
+    DARK.load(std::sync::atomic::Ordering::Relaxed)
+}
+fn pick(light: u32, dark: u32) -> u32 {
+    if is_dark() { dark } else { light }
+}
+
+// ---------------------------------------------------------------- app chrome (ColorNote UI colors)
+pub fn bg() -> u32 { pick(0xe7e7e7, 0x212021) }
+pub fn bar() -> u32 { pick(0xefefef, 0x2c2c2c) }
+pub fn bar_fg() -> u32 { pick(0x444444, 0xbbbbbb) }
+pub fn bar_title() -> u32 { pick(0x606060, 0xbbbbbb) }
+pub fn panel() -> u32 { pick(0xf5f5f5, 0x383838) }
+pub fn field() -> u32 { pick(0xffffff, 0x262626) }
+pub fn text() -> u32 { pick(0x202020, 0xdddddd) }
+pub fn muted() -> u32 { pick(0x777777, 0x999999) }
+pub fn line() -> u32 { pick(0xd0d0d0, 0x444444) }
+pub fn status() -> u32 { pick(0xe4e4e4, 0x262626) }
+pub fn accent() -> u32 { pick(0x009688, 0x80cbc4) }
+pub fn menu_bg() -> u32 { pick(0xffffff, 0x323232) }
+pub fn menu_sel() -> u32 { pick(0xdddddd, 0x505050) }
+
+/// Global FLTK defaults (dialogs, menus, inputs) for the current mode.
+pub fn apply_globals() {
+    let (b, b2, f) = (bar(), field(), text());
+    fltk::app::background((b >> 16) as u8, (b >> 8) as u8, b as u8);
+    fltk::app::background2((b2 >> 16) as u8, (b2 >> 8) as u8, b2 as u8);
+    fltk::app::foreground((f >> 16) as u8, (f >> 8) as u8, f as u8);
+    fltk::app::set_selection_color(0x80, 0xcb, 0xc4);
+}
+
+/// Note: in fltk-rs pure black (0x000000) would become color index 0 (= "foreground"),
+/// which follows the theme, so black is mapped to the palette entry Color::Black.
 pub fn c(hex: u32) -> Color {
-    Color::from_hex(hex)
+    if hex & 0xffffff == 0 { Color::Black } else { Color::from_hex(hex) }
+}
+
+pub fn rgb(r: u8, g: u8, b: u8) -> Color {
+    c(((r as u32) << 16) | ((g as u32) << 8) | b as u32)
 }
 
 fn idx(color: i64) -> usize {
     (color.clamp(1, 9) - 1) as usize
 }
+/// Note body / list row background
 pub fn note_bg(color: i64) -> Color {
-    c(COLORS[idx(color)].1)
+    c(pick(L_BODY[idx(color)], 0x000000))
 }
+/// Strip at the left of list rows, checkbox accents
 pub fn note_accent(color: i64) -> Color {
-    c(COLORS[idx(color)].2)
+    if is_dark() {
+        let v = D_STRIP_ARGB[idx(color)];
+        let a = (v >> 24) as f32 / 255.0;
+        rgb((((v >> 16) & 255) as f32 * a) as u8, (((v >> 8) & 255) as f32 * a) as u8, ((v & 255) as f32 * a) as u8)
+    } else {
+        c(L_STRIP[idx(color)])
+    }
 }
+/// Colored header of a note window
 pub fn note_header(color: i64) -> Color {
-    darken(COLORS[idx(color)].1, 0.88)
+    c(pick(L_HEAD[idx(color)], D_HEAD[idx(color)]))
 }
-pub fn note_fg(color: i64) -> Color {
-    if color == 7 { c(0xf0f0f0) } else { c(TEXT) }
+/// Text/icons on the header
+pub fn header_fg(color: i64) -> Color {
+    if is_dark() {
+        if color == 9 { c(0x000000) } else { c(0xffffff) }
+    } else if color == 7 {
+        c(0xffffff)
+    } else {
+        c(0x000000)
+    }
 }
-pub fn note_muted(color: i64) -> Color {
-    if color == 7 { c(0xaaaaaa) } else { c(0x555555) }
+/// Note text
+pub fn note_fg(_color: i64) -> Color {
+    c(pick(0x000000, 0xcccccc))
+}
+pub fn note_muted(_color: i64) -> Color {
+    c(pick(0x555555, 0x8a8a8a))
+}
+/// Color swatch for pickers / filters (same in both modes)
+pub fn swatch(color: i64) -> Color {
+    c(L_HEAD[idx(color)])
 }
 pub fn color_name(color: i64) -> &'static str {
-    COLORS[idx(color)].0
+    NAMES[idx(color)]
 }
 
-pub fn darken(hex: u32, f: f32) -> Color {
-    let r = ((hex >> 16) & 255) as f32 * f;
-    let g = ((hex >> 8) & 255) as f32 * f;
-    let b = (hex & 255) as f32 * f;
-    Color::from_rgb(r as u8, g as u8, b as u8)
-}
 pub fn shade(col: Color, f: f32) -> Color {
     let (r, g, b) = col.to_rgb();
-    Color::from_rgb((r as f32 * f).min(255.0) as u8, (g as f32 * f).min(255.0) as u8, (b as f32 * f).min(255.0) as u8)
+    rgb((r as f32 * f).min(255.0) as u8, (g as f32 * f).min(255.0) as u8, (b as f32 * f).min(255.0) as u8)
 }
 
 pub const FONT: Font = Font::Helvetica;
@@ -92,84 +146,48 @@ pub enum Icon {
     Note,
 }
 
-/// Draws `icon` centered in the box with stroke color `col`.
-pub fn draw_icon(icon: Icon, x: i32, y: i32, w: i32, h: i32, col: Color, active: bool) {
-    let s = (w.min(h) as f64 * 0.5).max(8.0);
-    let cx = x as f64 + w as f64 / 2.0;
-    let cy = y as f64 + h as f64 / 2.0;
-    let l = |x1: f64, y1: f64, x2: f64, y2: f64| {
-        draw::draw_line((cx + x1 * s) as i32, (cy + y1 * s) as i32, (cx + x2 * s) as i32, (cy + y2 * s) as i32)
-    };
-    draw::set_draw_color(col);
-    draw::set_line_style(draw::LineStyle::Solid | draw::LineStyle::CapRound | draw::LineStyle::JoinRound, 2);
+// Material Symbols Rounded (Google, Apache License 2.0), assets/icons/*.svg
+fn icon_svg(icon: Icon, active: bool) -> &'static str {
     match icon {
-        Icon::Plus => {
-            l(-0.45, 0.0, 0.45, 0.0);
-            l(0.0, -0.45, 0.0, 0.45);
-        }
-        Icon::Close => {
-            l(-0.35, -0.35, 0.35, 0.35);
-            l(-0.35, 0.35, 0.35, -0.35);
-        }
-        Icon::Menu => {
-            l(-0.45, -0.32, 0.45, -0.32);
-            l(-0.45, 0.0, 0.45, 0.0);
-            l(-0.45, 0.32, 0.45, 0.32);
-        }
-        Icon::Checklist => {
-            for (i, yy) in [-0.32f64, 0.05, 0.42].iter().enumerate() {
-                if i < 2 {
-                    l(-0.5, yy - 0.02, -0.38, yy + 0.1);
-                    l(-0.38, yy + 0.1, -0.2, yy - 0.12);
-                } else {
-                    l(-0.45, *yy, -0.3, *yy);
-                }
-                l(0.0, *yy, 0.5, *yy);
-            }
-        }
-        Icon::Sync => {
-            let r = (s * 0.8) as i32;
-            draw::draw_arc((cx as i32) - r / 2, (cy as i32) - r / 2, r, r, 30.0, 300.0);
-            l(0.25, -0.38, 0.38, -0.15);
-            l(0.38, -0.15, 0.12, -0.12);
-        }
-        Icon::Pin => {
-            if active {
-                draw::draw_pie((cx - s * 0.28) as i32, (cy - s * 0.5) as i32, (s * 0.56) as i32, (s * 0.56) as i32, 0.0, 360.0);
-            } else {
-                draw::draw_arc((cx - s * 0.28) as i32, (cy - s * 0.5) as i32, (s * 0.56) as i32, (s * 0.56) as i32, 0.0, 360.0);
-            }
-            l(0.0, 0.06, 0.0, 0.5);
-        }
-        Icon::Dots => {
-            for dx in [-0.35f64, 0.0, 0.35] {
-                draw::draw_pie((cx + dx * s - 2.0) as i32, (cy - 2.0) as i32, 4, 4, 0.0, 360.0);
-            }
-        }
-        Icon::Palette => {
-            let d = (s * 0.36) as i32;
-            for (k, (dx, dy)) in [(-0.3f64, 0.2f64), (0.3, 0.2), (0.0, -0.3)].iter().enumerate() {
-                let _ = k;
-                draw::draw_pie((cx + dx * s) as i32 - d / 2, (cy + dy * s) as i32 - d / 2, d, d, 0.0, 360.0);
-            }
-        }
-        Icon::Search => {
-            let r = (s * 0.62) as i32;
-            draw::draw_arc((cx - s * 0.42) as i32, (cy - s * 0.42) as i32, r, r, 0.0, 360.0);
-            l(0.15, 0.15, 0.45, 0.45);
-        }
-        Icon::Edit => {
-            l(-0.4, 0.4, 0.3, -0.3);
-            l(0.3, -0.3, 0.42, -0.18);
-            l(-0.4, 0.4, -0.45, 0.45);
-        }
-        Icon::Note => {
-            draw::draw_rect((cx - s * 0.4) as i32, (cy - s * 0.45) as i32, (s * 0.8) as i32, (s * 0.9) as i32);
-            l(-0.22, -0.15, 0.22, -0.15);
-            l(-0.22, 0.1, 0.22, 0.1);
-        }
+        Icon::Plus => include_str!("../assets/icons/add.svg"),
+        Icon::Checklist => include_str!("../assets/icons/checklist.svg"),
+        Icon::Sync => include_str!("../assets/icons/sync.svg"),
+        Icon::Menu => include_str!("../assets/icons/menu.svg"),
+        Icon::Close => include_str!("../assets/icons/close.svg"),
+        Icon::Pin if active => include_str!("../assets/icons/push_pin_fill1.svg"),
+        Icon::Pin => include_str!("../assets/icons/push_pin.svg"),
+        Icon::Dots => include_str!("../assets/icons/more_horiz.svg"),
+        Icon::Palette => include_str!("../assets/icons/palette.svg"),
+        Icon::Search => include_str!("../assets/icons/search.svg"),
+        Icon::Edit | Icon::Note => include_str!("../assets/icons/add.svg"),
     }
-    draw::set_line_style(draw::LineStyle::Solid, 0);
+}
+
+thread_local! {
+    static ICON_CACHE: std::cell::RefCell<std::collections::HashMap<(u8, bool, u32, i32), fltk::image::SvgImage>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Draws `icon` centered in the box, tinted with `col`.
+pub fn draw_icon(icon: Icon, x: i32, y: i32, w: i32, h: i32, col: Color, active: bool) {
+    use fltk::prelude::ImageExt;
+    let size = ((w.min(h) as f32) * 0.70).round().clamp(14.0, 24.0) as i32;
+    let (r, g, b) = col.to_rgb();
+    let rgb = ((r as u32) << 16) | ((g as u32) << 8) | b as u32;
+    let key = (icon as u8, active, rgb, size);
+    ICON_CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if !c.contains_key(&key) {
+            let src = icon_svg(icon, active).replace("<path ", &format!("<path fill=\"#{:06x}\" ", rgb));
+            if let Ok(mut img) = fltk::image::SvgImage::from_data(&src) {
+                img.scale(size, size, true, true);
+                c.insert(key, img);
+            }
+        }
+        if let Some(img) = c.get_mut(&key) {
+            img.draw(x + (w - size) / 2, y + (h - size) / 2, size, size);
+        }
+    });
 }
 
 /// Checkbox square used in checklists

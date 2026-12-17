@@ -43,6 +43,7 @@ pub enum Msg {
     AutoSync(u32),
     ShowLog,
     Autostart,
+    ToggleDark,
     About,
     ShowMain,
     MainClosed,

@@ -15,6 +15,7 @@ pub struct StickyWin {
     pub uuid: String,
     pub win: Window,
     header: group::Flex,
+    trow: group::Flex,
     header_btns: Vec<Frame>,
     pub title: Input,
     pub editor: text::TextEditor,
@@ -77,14 +78,15 @@ impl StickyWin {
                 _ => false,
             });
         }
-        let fg = theme::note_fg(n.color);
+        let fg = theme::header_fg(n.color);
         let hb = theme::note_header(n.color);
         let b_new = icon_button(26, 26, Icon::Plus, fg, hb, "New sticky note", s.clone(), Msg::NewNote("text"));
         let b_col = icon_button(26, 26, Icon::Palette, fg, hb, "Color", s.clone(), Msg::StickyColorMenu(uuid.clone()));
         let b_pin = icon_toggle(26, 26, Icon::Pin, fg, hb, "Always on top", s.clone(), Msg::StickyPin(uuid.clone()), pinned.clone());
+        let b_sync = icon_button(26, 26, Icon::Sync, fg, hb, "Sync now (send changes to ColorNote)", s.clone(), Msg::SyncNow);
         let b_menu = icon_button(26, 26, Icon::Dots, fg, hb, "More", s.clone(), Msg::StickyMenu(uuid.clone()));
         let b_close = icon_button(26, 26, Icon::Close, fg, hb, "Close sticky (the note is kept)", s.clone(), Msg::StickyClose(uuid.clone()));
-        let header_btns = vec![b_new, b_col, b_pin, b_menu, b_close];
+        let header_btns = vec![b_new, b_col, b_pin, b_sync, b_menu, b_close];
         for b in &header_btns {
             header.fixed(b, 26);
         }
@@ -95,6 +97,7 @@ impl StickyWin {
         let mut trow = group::Flex::default().row();
         trow.set_margin(0);
         trow.set_pad(0);
+        trow.set_frame(FrameType::FlatBox);
         let mut lpad = Frame::default();
         trow.fixed(&mut lpad, 8);
         let mut title = Input::default();
@@ -193,6 +196,14 @@ impl StickyWin {
         style_menu(&mut menu);
         win.end();
         win.resizable(&col);
+        // thin outline so a black note stays visible on a dark desktop
+        win.draw(|w| {
+            if platform::DWM_ROUNDED.load(std::sync::atomic::Ordering::Relaxed) {
+                return; // Windows 11: DWM draws the rounded border
+            }
+            draw::set_draw_color(if theme::is_dark() { theme::c(0x3c3c3c) } else { theme::c(0xb4b4b4) });
+            draw::draw_rect(0, 0, w.w(), w.h());
+        });
         {
             let s2 = s.clone();
             let u2 = uuid.clone();
@@ -207,6 +218,7 @@ impl StickyWin {
             uuid,
             win,
             header,
+            trow,
             header_btns,
             title,
             editor,
@@ -230,6 +242,7 @@ impl StickyWin {
         sw.load(n, true);
         sw.win.show();
         platform::hide_from_taskbar(&mut sw.win);
+        platform::round_corners(&mut sw.win);
         if st.ontop {
             platform::set_topmost(&mut sw.win, true);
         }
@@ -284,37 +297,41 @@ impl StickyWin {
     fn apply_color(&mut self, color: i64) {
         self.color = color;
         let bg = theme::note_bg(color);
+        let bg2 = if theme::is_dark() { theme::c(0x161616) } else { theme::shade(bg, 0.96) };
+        let sel = if theme::is_dark() { theme::c(0x404040) } else { theme::shade(bg, 0.8) };
         let hb = theme::note_header(color);
+        let hfg = theme::header_fg(color);
         let fg = theme::note_fg(color);
         let muted = theme::note_muted(color);
         self.win.set_color(bg);
         self.header.set_color(hb);
         for b in self.header_btns.iter_mut() {
             b.set_color(hb);
-            b.set_label_color(fg);
+            b.set_label_color(hfg);
         }
-        flat_input(&mut self.title, bg, fg, 15);
+        flat_input(&mut self.title, hb, hfg, 15);
+        self.trow.set_color(hb);
         self.title.set_text_font(theme::FONT_B);
         self.editor.set_color(bg);
         self.editor.set_text_color(fg);
         self.editor.set_text_font(theme::FONT);
         self.editor.set_text_size(14);
         self.editor.set_cursor_color(fg);
-        self.editor.set_selection_color(theme::shade(bg, 0.8));
+        self.editor.set_selection_color(sel);
         self.list_scroll.set_color(bg);
         let mut sb = self.list_scroll.scrollbar();
         sb.set_frame(FrameType::FlatBox);
         sb.set_color(bg);
         sb.set_slider_frame(FrameType::FlatBox);
-        sb.set_selection_color(theme::shade(bg, 0.75));
+        sb.set_selection_color(if theme::is_dark() { theme::c(0x444444) } else { theme::shade(bg, 0.75) });
         self.add_row.set_frame(FrameType::FlatBox);
-        self.add_row.set_color(theme::shade(bg, 0.96));
+        self.add_row.set_color(bg2);
         for i in 0..self.add_row.children() {
             if let Some(mut ch) = self.add_row.child(i) {
                 ch.set_label_color(muted);
             }
         }
-        flat_input(&mut self.add_input, theme::shade(bg, 0.96), fg, 14);
+        flat_input(&mut self.add_input, bg2, fg, 14);
         self.grip.set_label_color(muted);
         self.shown_content = "\u{0}".into();
         self.win.redraw();
@@ -361,7 +378,7 @@ impl StickyWin {
             inp.set_trigger(CallbackTrigger::Changed);
             inp.emit(self.s.clone(), Msg::ListEdit(self.uuid.clone(), i));
             let mut del = icon_button(22, 28, Icon::Close, theme::shade(muted, 1.25), bg, "Remove item", self.s.clone(), Msg::ListDelete(self.uuid.clone(), i));
-            del.set_label_color(theme::shade(bg, 0.7));
+            del.set_label_color(if theme::is_dark() { theme::c(0x555555) } else { theme::shade(bg, 0.7) });
             row.fixed(&del, 22);
             row.end();
             self.items.push(inp);

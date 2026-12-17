@@ -11,6 +11,12 @@ mod win {
     extern "system" {
         pub fn SetWindowPos(h: *mut c_void, after: isize, x: i32, y: i32, cx: i32, cy: i32, f: u32) -> i32;
         pub fn ShowWindow(h: *mut c_void, cmd: i32) -> i32;
+        pub fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+        pub fn LoadImageW(inst: *mut c_void, name: *const u16, kind: u32, cx: i32, cy: i32, flags: u32) -> *mut c_void;
+        pub fn GetSystemMetrics(idx: i32) -> i32;
+        pub fn SendMessageW(h: *mut c_void, msg: u32, wp: usize, lp: isize) -> isize;
+        pub fn LoadLibraryW(name: *const u16) -> *mut c_void;
+        pub fn GetProcAddress(m: *mut c_void, name: *const u8) -> *mut c_void;
         #[cfg(target_pointer_width = "64")]
         pub fn GetWindowLongPtrW(h: *mut c_void, idx: i32) -> isize;
         #[cfg(target_pointer_width = "64")]
@@ -231,5 +237,85 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
             let _ = std::fs::remove_file(&p);
             Ok(())
         }
+    }
+}
+
+/// Gives a window the app icon. On Windows the icon is loaded straight from the .exe resource
+/// (id 1, see assets/grayscalenote.rc) and set with WM_SETICON for both title bar and taskbar,
+/// which is more reliable than FLTK's own icon handling.
+pub fn apply_app_icon(w: &mut Window) {
+    round_corners(w);
+    #[cfg(windows)]
+    unsafe {
+        if !w.shown() {
+            return;
+        }
+        let h = w.raw_handle() as *mut std::os::raw::c_void;
+        let inst = win::GetModuleHandleW(std::ptr::null());
+        let id = 1usize as *const u16; // MAKEINTRESOURCE(1)
+        // ICON_BIG = 1 (SM_CXICON 11), ICON_SMALL = 0 (SM_CXSMICON 49)
+        for (which, metric) in [(1usize, 11i32), (0usize, 49i32)] {
+            let sz = win::GetSystemMetrics(metric);
+            let ico = win::LoadImageW(inst, id, 1 /* IMAGE_ICON */, sz, sz, 0);
+            if !ico.is_null() {
+                win::SendMessageW(h, 0x0080 /* WM_SETICON */, which, ico as isize);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = w;
+    }
+}
+
+/// Set once DWM accepted the corner preference (Windows 11+): DWM then draws the rounded
+/// outline itself, so stickies skip their own 1px border.
+pub static DWM_ROUNDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Windows 11: ask DWM for rounded corners (DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND),
+/// and on Windows 10/11 a dark title bar in dark mode (DWMWA_USE_IMMERSIVE_DARK_MODE).
+/// dwmapi is resolved at runtime; on Windows 7/8.1/10 the attribute is simply rejected and
+/// nothing changes. No-op on Linux.
+pub fn round_corners(w: &mut Window) {
+    #[cfg(windows)]
+    unsafe {
+        if !w.shown() {
+            return;
+        }
+        type SetAttr = unsafe extern "system" fn(*mut std::os::raw::c_void, u32, *const std::os::raw::c_void, u32) -> i32;
+        static mut FUNC: Option<SetAttr> = None;
+        static INIT: std::sync::Once = std::sync::Once::new();
+        INIT.call_once(|| {
+            let name: Vec<u16> = "dwmapi.dll\0".encode_utf16().collect();
+            let m = win::LoadLibraryW(name.as_ptr());
+            if !m.is_null() {
+                let p = win::GetProcAddress(m, b"DwmSetWindowAttribute\0".as_ptr());
+                if !p.is_null() {
+                    FUNC = Some(std::mem::transmute::<*mut std::os::raw::c_void, SetAttr>(p));
+                }
+            }
+        });
+        if let Some(f) = FUNC {
+            const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+            const DWMWCP_ROUND: u32 = 2;
+            let pref = DWMWCP_ROUND;
+            let h = w.raw_handle() as *mut std::os::raw::c_void;
+            let hr = f(h, DWMWA_WINDOW_CORNER_PREFERENCE, &pref as *const u32 as *const _, 4);
+            if hr == 0 {
+                DWM_ROUNDED.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            // Windows 10 1809+ / 11: dark title bar in dark mode (attribute 20; 19 on early builds)
+            let dark: i32 = if crate::theme::is_dark() { 1 } else { 0 };
+            let p = &dark as *const i32 as *const _;
+            if f(h, 20, p, 4) != 0 {
+                f(h, 19, p, 4);
+            }
+            // repaint the non-client area so the change shows immediately
+            win::SetWindowPos(h, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = w;
     }
 }

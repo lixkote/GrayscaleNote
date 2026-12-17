@@ -5,6 +5,8 @@ mod app;
 mod msg;
 mod platform;
 mod theme;
+mod tray;
+mod ui_about;
 mod ui_login;
 mod ui_main;
 mod ui_sticky;

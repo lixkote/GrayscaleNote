@@ -40,6 +40,10 @@ impl Srv {
     }
 }
 
+fn hdr_path_v2(h: &HashMap<String, String>) -> bool {
+    h.get("x-path").map(|p| p.starts_with("/api/v2/jsonrpc/")).unwrap_or(false)
+}
+
 fn handle(s: &Arc<Mutex<Srv>>, method: &str, hdr: &HashMap<String, String>, p: Value) -> Value {
     let mut s = s.lock().unwrap();
     let account = json!({"id": 42, "nek": {"key128": s.nek.key128, "key256": s.nek.key256},
@@ -50,7 +54,8 @@ fn handle(s: &Arc<Mutex<Srv>>, method: &str, hdr: &HashMap<String, String>, p: V
     match method {
         "login" => {
             assert!(p["device"]["id"].as_str().unwrap().len() == 40);
-            assert_eq!(p["device"]["info"]["colornote_version"], "4.5.8-15800");
+            assert_eq!(p["device"]["info"]["colornote_version"], grayscalenote::colornote::CN_VERSION);
+            assert!(hdr_path_v2(hdr));
             json!({"result": {"account": account, "device": device}})
         }
         "sync" => {
@@ -66,6 +71,10 @@ fn handle(s: &Arc<Mutex<Srv>>, method: &str, hdr: &HashMap<String, String>, p: V
                 decrypt(&s.nek, &rec["title"]).unwrap();
                 decrypt(&s.nek, &rec["content"]).unwrap();
                 assert!(rec["created"].as_str().unwrap().len() == 23);
+                for k in ["state", "space", "type", "locked"] {
+                    assert!(rec[k].is_i64(), "{} must be an integer in the 4.9 format: {}", k, rec[k]);
+                }
+                assert!(rec["ext"].is_string());
                 let u = rec["uuid"].as_str().unwrap().to_string();
                 if let Some(cur) = s.notes.get(&u) {
                     if cur["revision"] != rec["revision"] {
@@ -112,6 +121,7 @@ fn serve(state: Arc<Mutex<Srv>>) -> String {
             let len: usize = hdr.get("content-length").map(|v| v.parse().unwrap()).unwrap_or(0);
             let mut body = vec![0; len];
             r.read_exact(&mut body).unwrap();
+            hdr.insert("x-path".into(), path.clone());
             let method = path.rsplit('/').next().unwrap().to_string();
             let mut resp = handle(&state, &method, &hdr, serde_json::from_slice(&body).unwrap());
             resp["id"] = json!(1);
@@ -142,11 +152,11 @@ fn full_sync_roundtrip() {
         srv.head += 1;
         let content = if i == 2 { "[ ] mleko\n[V] chleb".to_string() } else { format!("treść {}", i) };
         srv.notes.insert(u.clone(), json!({
-            "uuid": u, "revision": srv.head, "state": "normal", "type": if i == 2 {"list"} else {"text"},
+            "uuid": u, "revision": srv.head, "space": 0, "state": 0, "type": if i == 2 {16} else {0}, "ext": "",
             "flags": 0, "folder": 0, "importance": 0, "color": i % 9 + 1,
             "created": "2025-05-01 10:00:00.000", "modified_minor": "2025-05-01 10:00:00.000",
             "version": 1, "reminder": null, "title": encrypt(&nek, &format!("Telefon {} zażółć", i)),
-            "content": encrypt(&nek, &content), "locked": "none", "modified": "2025-05-01 10:00:00.000"}));
+            "content": encrypt(&nek, &content), "locked": 0, "modified": "2025-05-01 10:00:00.000"}));
         let h = srv.head;
         srv.log.push((h, u));
     }
@@ -201,6 +211,17 @@ fn full_sync_roundtrip() {
     assert_eq!(c, vec!["pc v2".to_string(), "telefon v2".to_string()]);
     assert!(a.lock().unwrap().dirty_notes(10).is_empty());
 
+    // archive maps to space=16, unarchive back to 0
+    a.lock().unwrap().edit(&lid, false, |n| n.state = "archived".into());
+    ca.sync(&a, "manual").unwrap();
+    assert_eq!(srv.lock().unwrap().notes[&lid]["space"], 16);
+    assert_eq!(srv.lock().unwrap().notes[&lid]["state"], 0);
+    cb.sync(&b, "manual").unwrap();
+    assert_eq!(b.lock().unwrap().notes[&lid].state, "archived");
+    a.lock().unwrap().edit(&lid, false, |n| n.state = "normal".into());
+    ca.sync(&a, "manual").unwrap();
+    assert_eq!(srv.lock().unwrap().notes[&lid]["space"], 0);
+
     // trash + delete forever propagates to other device
     {
         let mut s = a.lock().unwrap();
@@ -209,7 +230,7 @@ fn full_sync_roundtrip() {
     }
     ca.sync(&a, "manual").unwrap();
     assert!(!a.lock().unwrap().notes.contains_key(&nid));
-    assert_eq!(srv.lock().unwrap().notes[&nid]["state"], "deleted");
+    assert_eq!(srv.lock().unwrap().notes[&nid]["state"], 32);
     cb.sync(&b, "manual").unwrap();
     assert!(!b.lock().unwrap().notes.contains_key(&nid));
 }

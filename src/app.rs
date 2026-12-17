@@ -27,13 +27,17 @@ pub struct App {
     last_edit: Option<Instant>,
     next_auto: Instant,
     status_msg: Option<(String, Instant)>,
+    tray: bool,
 }
 
 impl App {
     pub fn new(s: app::Sender<Msg>, store: Store) -> App {
         let geom = store.settings.main_geom;
+        theme::set_dark(store.settings.dark);
+        theme::apply_globals();
         let mut main = MainWin::new(s.clone(), geom);
         main.win.show();
+        platform::apply_app_icon(&mut main.win);
         let store = Arc::new(Mutex::new(store));
         let mut a = App {
             s,
@@ -50,7 +54,9 @@ impl App {
             last_edit: None,
             next_auto: Instant::now() + Duration::from_secs(2),
             status_msg: None,
+            tray: false,
         };
+        a.tray = crate::tray::start(a.s.clone());
         // restore stickies that were open last time
         let open: Vec<String> = {
             let st = a.store.lock().unwrap();
@@ -277,6 +283,7 @@ impl App {
                 self.next_auto = Instant::now() + Duration::from_secs(m.max(1) as u64 * 60);
             }
             Msg::ShowLog => self.show_log(),
+            Msg::ToggleDark => self.toggle_dark(),
             Msg::Autostart => {
                 let on = !platform::autostart_enabled();
                 if let Err(e) = platform::set_autostart(on) {
@@ -285,14 +292,11 @@ impl App {
                     self.flash(if on { "GrayscaleNote will start with the system" } else { "Autostart disabled" });
                 }
             }
-            Msg::About => dialog::message_default(&format!(
-                "GrayscaleNote {}\nLightweight notes with ColorNote sync\nand floating sticky notes.\n\nby lixkote\n\nUnofficial client, not affiliated with ColorNote.\nData folder: {}",
-                env!("CARGO_PKG_VERSION"),
-                self.st().dir.display()
-            )),
+            Msg::About => self.show_about(),
             Msg::ShowMain => self.show_main(),
             Msg::MainClosed => {
-                if self.stickies.is_empty() {
+                // with a tray icon the app keeps running (tray menu -> Quit)
+                if self.stickies.is_empty() && !self.tray {
                     self.quit();
                 } else {
                     self.save_main_geom();
@@ -477,8 +481,8 @@ impl App {
                 self.st().save();
             }
         }
-        if !self.main.win.shown() && self.stickies.is_empty() {
-            self.main.win.show();
+        if !self.main.win.shown() && self.stickies.is_empty() && !self.tray {
+            self.show_main();
         }
         self.refresh(true);
     }
@@ -501,8 +505,55 @@ impl App {
         st.write_files();
     }
 
+    /// Switch light/dark: rebuild the main window and reopen the open stickies in place.
+    fn toggle_dark(&mut self) {
+        let ids: Vec<String> = self.pending.keys().cloned().collect();
+        for u in ids {
+            self.flush(&u);
+        }
+        let dark = !theme::is_dark();
+        theme::set_dark(dark);
+        theme::apply_globals();
+        {
+            let mut st = self.st();
+            st.settings.dark = dark;
+            st.write_files();
+        }
+        // stickies: remember geometry, close, reopen with the new colors
+        let open: Vec<String> = self.stickies.keys().cloned().collect();
+        for u in &open {
+            self.save_sticky_geom(u, true);
+            if let Some(mut sw) = self.stickies.remove(u) {
+                sw.win.hide();
+                fltk::window::Window::delete(sw.win);
+            }
+        }
+        if let Some(mut l) = self.login.take() {
+            l.win.hide();
+        }
+        // main window
+        let was_shown = self.main.win.shown();
+        let geom = (self.main.win.x(), self.main.win.y(), self.main.win.w(), self.main.win.h());
+        let tab = self.main.tab;
+        let q = self.main.search.value();
+        self.main.win.hide();
+        let old = std::mem::replace(&mut self.main, MainWin::new(self.s.clone(), Some(geom)));
+        fltk::window::Window::delete(old.win);
+        self.main.set_tab(tab);
+        self.main.search.set_value(&q);
+        if was_shown || open.is_empty() {
+            self.show_main();
+        }
+        for u in &open {
+            self.open_sticky(u);
+        }
+        self.refresh(true);
+        self.flash(if dark { "Dark mode on" } else { "Dark mode off" });
+    }
+
     fn show_main(&mut self) {
         self.main.win.show();
+        platform::apply_app_icon(&mut self.main.win);
     }
 
     fn quit(&mut self) {
@@ -518,6 +569,7 @@ impl App {
             self.save_main_geom();
         }
         self.st().write_files();
+        crate::tray::stop();
         app::quit();
         std::process::exit(0);
     }
@@ -595,6 +647,7 @@ impl App {
         for (v, l) in [(0u32, "Off"), (5, "Every 5 minutes"), (15, "Every 15 minutes"), (60, "Every hour")] {
             m.add_emit(&format!("Auto sync/{}", l), Shortcut::None, radio(auto == v), s.clone(), Msg::AutoSync(v));
         }
+        m.add_emit("Dark mode", Shortcut::None, check(theme::is_dark()), s.clone(), Msg::ToggleDark);
         m.add_emit("Start with system", Shortcut::None, check(platform::autostart_enabled()), s.clone(), Msg::Autostart);
         m.add_emit("Empty trash…", Shortcut::None, menu_flag(true), s.clone(), Msg::EmptyTrash);
         m.add_emit("Sync log", Shortcut::None, menu_flag(false), s.clone(), Msg::ShowLog);
@@ -661,6 +714,7 @@ impl App {
         }
         if let Some(l) = self.login.as_mut() {
             l.win.show();
+            platform::apply_app_icon(&mut l.win);
         }
     }
 
@@ -731,6 +785,14 @@ impl App {
         });
     }
 
+    fn show_about(&mut self) {
+        let dir = self.st().dir.display().to_string();
+        let mut w = crate::ui_about::about_window(&dir);
+        w.set_pos(self.main.win.x() + 30, self.main.win.y() + 80);
+        w.show();
+        platform::apply_app_icon(&mut w);
+    }
+
     fn show_log(&mut self) {
         let txt = self.log.lock().map(|l| l.join("\n")).unwrap_or_default();
         fltk::group::Group::set_current(None::<&fltk::group::Group>);
@@ -744,6 +806,10 @@ impl App {
         w.end();
         w.resizable(&d);
         w.show();
+        if let Some(ic) = theme::app_icon() {
+            w.set_icon(Some(ic));
+        }
+        platform::apply_app_icon(&mut w);
     }
 }
 

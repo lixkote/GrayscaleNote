@@ -24,6 +24,12 @@ pub struct Note {
     pub revision: i64,
     /// normal | archived | recyclebin | deleted
     pub state: String,
+    /// ColorNote "space" (16 = archive); kept so other bits survive a round trip
+    pub space: i64,
+    /// raw ColorNote type (0 text, 16 list, 256 pref, ...)
+    pub raw_type: i64,
+    /// ColorNote 4.9 "ext" string, passed through untouched
+    pub ext: String,
     /// text | list
     #[serde(rename = "type")]
     pub kind: String,
@@ -56,6 +62,9 @@ impl Default for Note {
             uuid: String::new(),
             revision: 0,
             state: "normal".into(),
+            space: 0,
+            raw_type: 0,
+            ext: String::new(),
             kind: "text".into(),
             flags: 0,
             folder: 0,
@@ -185,6 +194,7 @@ pub struct Settings {
     pub main_geom: Option<(i32, i32, i32, i32)>,
     pub font_size: i32,
     pub stickies_on_top: bool,
+    pub dark: bool,
 }
 
 impl Default for Settings {
@@ -196,6 +206,7 @@ impl Default for Settings {
             main_geom: None,
             font_size: 14,
             stickies_on_top: false,
+            dark: false,
         }
     }
 }

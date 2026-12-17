@@ -1,6 +1,6 @@
 [package]
 name = "grayscalenote"
-version = "0.1.0"
+version = "2.0.0"
 edition = "2021"
 # 1.75 is the last Rust release whose standard Windows targets still run on Windows 7 / 8.1
 rust-version = "1.75"
@@ -33,3 +33,7 @@ fltk = { version = "~1.4", default-features = false, features = ["static-msvcrt"
 
 [build-dependencies]
 embed-resource = "2.5"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# StatusNotifierItem tray icon (KDE, GNOME + AppIndicator, Xfce, ...)
+ksni = "0.2"
