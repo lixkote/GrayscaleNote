@@ -44,6 +44,7 @@ pub enum Msg {
     ShowLog,
     Autostart,
     ToggleDark,
+    AutostartNotesOnly,
     About,
     ShowMain,
     MainClosed,

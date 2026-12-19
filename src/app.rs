@@ -31,13 +31,23 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(s: app::Sender<Msg>, store: Store) -> App {
+    pub fn new(s: app::Sender<Msg>, store: Store, autostart: bool) -> App {
         let geom = store.settings.main_geom;
         theme::set_dark(store.settings.dark);
         theme::apply_globals();
         let mut main = MainWin::new(s.clone(), geom);
-        main.win.show();
-        platform::apply_app_icon(&mut main.win);
+        // after an autostart with "only sticky notes" the main window stays hidden (tray icon / run again to show)
+        let hide_main = autostart && store.settings.autostart_notes_only;
+        if !hide_main {
+            main.win.show();
+            platform::apply_app_icon(&mut main.win);
+        }
+        // refresh the autostart entry (exe path may have moved, older entries lack --autostart)
+        if platform::autostart_enabled() {
+            std::thread::spawn(|| {
+                let _ = platform::set_autostart(true);
+            });
+        }
         let store = Arc::new(Mutex::new(store));
         let mut a = App {
             s,
@@ -284,6 +294,19 @@ impl App {
             }
             Msg::ShowLog => self.show_log(),
             Msg::ToggleDark => self.toggle_dark(),
+            Msg::AutostartNotesOnly => {
+                let on = {
+                    let mut st = self.st();
+                    st.settings.autostart_notes_only = !st.settings.autostart_notes_only;
+                    st.write_files();
+                    st.settings.autostart_notes_only
+                };
+                self.flash(if on {
+                    "Autostart will open only your sticky notes"
+                } else {
+                    "Autostart will open the main window too"
+                });
+            }
             Msg::Autostart => {
                 let on = !platform::autostart_enabled();
                 if let Err(e) = platform::set_autostart(on) {
@@ -296,7 +319,7 @@ impl App {
             Msg::ShowMain => self.show_main(),
             Msg::MainClosed => {
                 // with a tray icon the app keeps running (tray menu -> Quit)
-                if self.stickies.is_empty() && !self.tray {
+                if self.stickies.is_empty() && !(self.tray && crate::tray::available()) {
                     self.quit();
                 } else {
                     self.save_main_geom();
@@ -481,7 +504,7 @@ impl App {
                 self.st().save();
             }
         }
-        if !self.main.win.shown() && self.stickies.is_empty() && !self.tray {
+        if !self.main.win.shown() && self.stickies.is_empty() && !(self.tray && crate::tray::available()) {
             self.show_main();
         }
         self.refresh(true);
@@ -625,6 +648,7 @@ impl App {
     }
 
     fn main_menu(&mut self) {
+        let notes_only = self.st().settings.autostart_notes_only;
         let (logged, who, sort, defc, auto) = {
             let st = self.st();
             (st.account.logged_in(), st.account.identity.clone(), st.settings.sort.clone(), st.settings.default_color, st.settings.auto_sync_minutes)
@@ -648,6 +672,7 @@ impl App {
             m.add_emit(&format!("Auto sync/{}", l), Shortcut::None, radio(auto == v), s.clone(), Msg::AutoSync(v));
         }
         m.add_emit("Dark mode", Shortcut::None, check(theme::is_dark()), s.clone(), Msg::ToggleDark);
+        m.add_emit("Autostart: only sticky notes", Shortcut::None, check(notes_only), s.clone(), Msg::AutostartNotesOnly);
         m.add_emit("Start with system", Shortcut::None, check(platform::autostart_enabled()), s.clone(), Msg::Autostart);
         m.add_emit("Empty trash…", Shortcut::None, menu_flag(true), s.clone(), Msg::EmptyTrash);
         m.add_emit("Sync log", Shortcut::None, menu_flag(false), s.clone(), Msg::ShowLog);

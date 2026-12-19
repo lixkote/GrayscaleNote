@@ -137,7 +137,10 @@ impl StickyWin {
         add_row.set_margin(0);
         add_row.set_pad(0);
         let mut plus = Frame::default();
-        plus.draw(|f| theme::draw_icon(Icon::Plus, f.x(), f.y(), f.w(), f.h(), f.label_color(), false));
+        plus.draw(|f| {
+            let bg = f.parent().map(|p| p.color()).unwrap_or(f.color());
+            theme::draw_icon(Icon::Plus, f.x(), f.y(), f.w(), f.h(), f.label_color(), bg, false)
+        });
         add_row.fixed(&plus, 30);
         let mut add_input = Input::default();
         add_input.set_tooltip("Add item (Enter)");

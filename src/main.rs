@@ -23,6 +23,8 @@ const IPC_PORT: u16 = 47613;
 
 fn main() {
     let arg: Option<String> = std::env::args().skip(1).find(|a| !a.starts_with("--"));
+    // started by the system autostart entry (see platform::set_autostart)
+    let autostart = std::env::args().any(|a| a == "--autostart");
 
     // ---- single instance: hand our argument (e.g. the OAuth redirect URL) to the running one
     let listener = match TcpListener::bind(("127.0.0.1", IPC_PORT)) {
@@ -37,7 +39,7 @@ fn main() {
         }
     };
 
-    let fltk_app = fapp::App::default().with_scheme(fapp::Scheme::Base);
+    let _fltk_app = fapp::App::default().with_scheme(fapp::Scheme::Base);
     theme::init_fonts();
     fapp::set_visible_focus(false);
     fapp::set_menu_linespacing(12); // roomier popup menus (FLTK default is 4)
@@ -69,7 +71,7 @@ fn main() {
     }
 
     let st = store::Store::open(store::data_dir());
-    let mut a = app::App::new(s.clone(), st);
+    let mut a = app::App::new(s.clone(), st, autostart);
     if let Some(u) = arg {
         if u.starts_with(colornote::GOOGLE_SCHEME) {
             a.handle(Msg::Ipc(u));
@@ -82,7 +84,10 @@ fn main() {
         fapp::repeat_timeout3(0.3, h);
     });
 
-    while fltk_app.wait() {
+    // Fl::wait() would end the loop once no window is visible (main window hidden in the tray,
+    // no stickies open), so wait with a timeout instead; Quit exits the process explicitly.
+    loop {
+        let _ = fapp::wait_for(1.0);
         while let Some(m) = r.recv() {
             a.handle(m);
         }

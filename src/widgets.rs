@@ -26,7 +26,7 @@ pub fn icon_toggle(w: i32, h: i32, icon: Icon, fg: Color, bg: Color, tip: &str, 
             let lum = r as u32 + g as u32 + b as u32;
             let bgc = if hover.get() { theme::shade(base, if lum < 300 { 1.6 } else { 0.9 }) } else { base };
             draw::draw_rect_fill(f.x(), f.y(), f.w(), f.h(), bgc);
-            theme::draw_icon(icon, f.x(), f.y(), f.w(), f.h(), f.label_color(), active.get());
+            theme::draw_icon(icon, f.x(), f.y(), f.w(), f.h(), f.label_color(), bgc, active.get());
         });
     }
     f.set_label_color(fg);

@@ -217,7 +217,7 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
         let key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-        let cmd = format!("\"{}\"", exe);
+        let cmd = format!("\"{}\" --autostart", exe);
         let args: Vec<&str> = if on {
             vec!["add", key, "/v", "GrayscaleNote", "/d", cmd.as_str(), "/f"]
         } else {
@@ -231,7 +231,7 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
         let p = autostart_file().ok_or("no config dir")?;
         if on {
             std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
-            let d = format!("[Desktop Entry]\nType=Application\nName=GrayscaleNote\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n", exe);
+            let d = format!("[Desktop Entry]\nType=Application\nName=GrayscaleNote\nExec=\"{}\" --autostart\nX-GNOME-Autostart-enabled=true\n", exe);
             std::fs::write(&p, d).map_err(|e| e.to_string())
         } else {
             let _ = std::fs::remove_file(&p);

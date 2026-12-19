@@ -195,6 +195,8 @@ pub struct Settings {
     pub font_size: i32,
     pub stickies_on_top: bool,
     pub dark: bool,
+    /// when started by autostart: open only the sticky notes, keep the main window in the tray
+    pub autostart_notes_only: bool,
 }
 
 impl Default for Settings {
@@ -207,6 +209,7 @@ impl Default for Settings {
             font_size: 14,
             stickies_on_top: false,
             dark: false,
+            autostart_notes_only: false,
         }
     }
 }

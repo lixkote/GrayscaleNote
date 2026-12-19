@@ -192,6 +192,10 @@ mod imp {
         }
     }
 
+    pub fn available() -> bool {
+        STATE.get().is_some()
+    }
+
     pub fn stop() {
         if let Some(st) = STATE.get() {
             unsafe {
@@ -273,9 +277,30 @@ mod imp {
         .iter()
         .filter_map(|p| argb(p))
         .collect();
+        // never use TrayService::spawn(): it unwraps D-Bus errors in its thread, and with
+        // panic = "abort" that would take the whole app down when there is no session bus
+        if dbus::blocking::Connection::new_session().is_err() {
+            return false;
+        }
         let svc = ksni::TrayService::new(Tray { s, icons });
-        svc.spawn();
+        std::thread::spawn(move || {
+            let _ = svc.run(); // keeps running; registers whenever a tray host (panel) appears
+        });
+        STARTED.store(true, std::sync::atomic::Ordering::Relaxed);
         true
+    }
+
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// Is there a tray host right now (KDE/Xfce panel, GNOME AppIndicator extension, ...)?
+    pub fn available() -> bool {
+        if !STARTED.load(std::sync::atomic::Ordering::Relaxed) {
+            return false;
+        }
+        let Ok(c) = dbus::blocking::Connection::new_session() else { return false };
+        let p = c.with_proxy("org.freedesktop.DBus", "/org/freedesktop/DBus", std::time::Duration::from_millis(800));
+        let r: Result<(bool,), dbus::Error> = p.method_call("org.freedesktop.DBus", "NameHasOwner", ("org.kde.StatusNotifierWatcher",));
+        r.map(|(b,)| b).unwrap_or(false)
     }
 
     pub fn stop() {}
@@ -287,7 +312,10 @@ mod imp {
     pub fn start(_s: app::Sender<Msg>) -> bool {
         false
     }
+    pub fn available() -> bool {
+        false
+    }
     pub fn stop() {}
 }
 
-pub use imp::{start, stop};
+pub use imp::{available, start, stop};

@@ -83,7 +83,7 @@ impl MainWin {
         let mut ico = Frame::default();
         ico.set_frame(FrameType::FlatBox);
         ico.set_color(c(theme::field()));
-        ico.draw(|f| theme::draw_icon(Icon::Search, f.x() + 2, f.y(), f.w(), f.h(), c(theme::muted()), false));
+        ico.draw(|f| theme::draw_icon(Icon::Search, f.x() + 2, f.y(), f.w() - 2, f.h(), c(theme::muted()), f.color(), false));
         srow.fixed(&ico, 28);
         let mut search = Input::default();
         flat_input(&mut search, c(theme::field()), c(theme::text()), 14);

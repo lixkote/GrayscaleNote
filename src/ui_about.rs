@@ -19,9 +19,12 @@ pub fn about_window(data_dir: &str) -> Window {
     top.set_pad(16);
     // big app icon instead of the stock "i"
     let mut ico = Frame::default();
-    if let Ok(mut img) = fltk::image::PngImage::from_data(include_bytes!("../assets/icon-128.png")) {
-        img.scale(96, 96, true, true);
-        ico.set_image(Some(img));
+    // flattened onto the window color: no reliance on the driver's alpha blending
+    if let Ok(png) = fltk::image::PngImage::from_data(include_bytes!("../assets/icon-128.png")) {
+        if let Some(mut img) = theme::flatten_rgba(&png.to_rgb_data(), png.data_w(), png.data_h(), theme::bar()) {
+            img.scale(96, 96, true, true);
+            ico.set_image(Some(img));
+        }
     }
     top.fixed(&ico, 100);
 
